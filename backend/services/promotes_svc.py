@@ -47,7 +47,9 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     data["created_at"] = now_iso()
     data["updated_at"] = now_iso()
     data["actor"] = actor or "system"
-    cols = ['promo_code', 'snap_code', 'signer', 'gate_note', 'status', 'note', 'actor', 'created_at', 'updated_at']
+    if str(data.get("status") or "") == "已升正" and not data.get("promoted_at"):
+        data["promoted_at"] = data["updated_at"]
+    cols = ['promo_code', 'snap_code', 'signer', 'gate_note', 'status', 'note', 'actor', 'created_at', 'updated_at', 'promoted_at']
     values = [data.get(c) for c in cols]
     placeholders = ", ".join("?" for _ in cols)
     with connect() as conn:
@@ -69,10 +71,25 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
 def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     if not status:
         raise ValueError("状态不能为空")
+    from services import revert_svc
+    if revert_svc.is_revert_status(status):
+        old = get_item(item_id)
+        if not old:
+            raise ValueError("记录不存在")
+        revert_svc.revert_for_row("promote_sign", old, actor)
+        return old
     validate_status("promote_sign", status)
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
+
+    # 升正定稿即唯一现行：已升正主行不许改回草稿/待放行/阻断，也不许借状态口退回试分配。
+    if str(old.get("status") or "") == "已升正" and status != "已升正":
+        stamped = old.get("promoted_at") or old.get("updated_at") or ""
+        raise ValueError(
+            "退回禁令：升正主行 " + str(old.get("promo_code") or "") + " 已于 " + str(stamped)
+            + " 正式升印，定稿后不许反悔，禁止把已升正改回或退回试分配"
+        )
 
     if status == "已升正":
         from services.map_core import promote_gate
@@ -81,11 +98,19 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
         gate = promote_gate(flags)
         if not gate.get("ready"):
             raise ValueError("升正被挡住")
+    ts = now_iso()
     with connect() as conn:
-        conn.execute(
-            "UPDATE promote_sign SET status=?, updated_at=? WHERE id=?",
-            (status, now_iso(), item_id),
-        )
+        if status == "已升正":
+            # 首次升正落下正式升印时间戳；重复升正保持原戳，只刷新 updated_at。
+            conn.execute(
+                "UPDATE promote_sign SET status=?, updated_at=?, promoted_at=COALESCE(promoted_at, ?) WHERE id=?",
+                (status, ts, ts, item_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE promote_sign SET status=?, updated_at=? WHERE id=?",
+                (status, ts, item_id),
+            )
     audit("promote_sign", item_id, "status", str(old.get("status")) + " -> " + status, actor)
     item = get_item(item_id)
     if not item:

@@ -18,12 +18,20 @@
 <button type="button" id="btn-logout">退出</button></nav>
   <div class="sm-main">
     <header class="sm-head">
-      <h1>区段分配</h1>
+      <div class="title-row">
+        <h1>区段分配</h1>
+        <span class="revert-ban-tag" id="revert-ban-tag" data-testid="revert-ban-tag" role="note"><span class="tag-dot"></span>退回禁令：正式升印完成后，试分配写口必须关闭，禁止退回试分配</span>
+      </div>
       <p class="muted">卷册登记 → 区段分配 → 打洞回收 → 区段日志提交 → 校验扫描 → 快照钉 → 升正放行</p>
-      <p>这一页登记「区段分配」。表里能看到当前状态，映射员可以写入；只读账号按钮是灰的。</p>
+      <p>这一页登记「区段分配」。表里能看到当前状态，映射员可以写入；只读账号按钮是灰的。正式升印落定后，标题旁退回禁令常驻，行内退回入口同步禁用并读出拒因。</p>
       <p id="session-banner" class="muted">加载会话…</p>
     </header>
     <div id="flash-bar" class="flash hidden"></div>
+    <section class="card revert-guard-card" data-testid="extent-guard-card">
+      <div class="card-head"><h2>退回禁令 · 区段分配详情</h2><button type="button" id="btn-guard-refresh">刷新禁令态</button></div>
+      <div id="revert-ban-banner" data-testid="revert-ban-banner"><p class="muted">正在读取升正与退回禁令状态…</p></div>
+      <div id="revert-refuse"></div>
+    </section>
     <section class="card">
       <div class="card-head"><h2>在册数据</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>

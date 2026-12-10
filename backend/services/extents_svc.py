@@ -80,6 +80,13 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
 def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     if not status:
         raise ValueError("状态不能为空")
+    from services import revert_svc
+    if revert_svc.is_revert_status(status):
+        old = get_item(item_id)
+        if not old:
+            raise ValueError("记录不存在")
+        revert_svc.revert_for_row("extent_alloc", old, actor)
+        return old
     validate_status("extent_alloc", status)
     old = get_item(item_id)
     if not old:

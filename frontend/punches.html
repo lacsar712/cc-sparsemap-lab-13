@@ -18,12 +18,20 @@
 <button type="button" id="btn-logout">退出</button></nav>
   <div class="sm-main">
     <header class="sm-head">
-      <h1>打洞回收</h1>
+      <div class="title-row">
+        <h1>打洞回收</h1>
+        <span class="revert-ban-tag" id="revert-ban-tag" data-testid="revert-ban-tag" role="note"><span class="tag-dot"></span>试洞跳回风险：升印后退回试分配会把打洞进度跳成试洞，非法退回不得涂成可再洞假绿</span>
+      </div>
       <p class="muted">卷册登记 → 区段分配 → 打洞回收 → 区段日志提交 → 校验扫描 → 快照钉 → 升正放行</p>
-      <p>这一页登记「打洞回收」。表里能看到当前状态，映射员可以写入；只读账号按钮是灰的。</p>
+      <p>这一页登记「打洞回收」。进度列表逐行标出试洞跳回风险；挂在已正式升印链上的打洞只显示风险与拒因，退回入口禁用，绝不显示可再洞假绿。</p>
       <p id="session-banner" class="muted">加载会话…</p>
     </header>
     <div id="flash-bar" class="flash hidden"></div>
+    <section class="card revert-guard-card" data-testid="punch-guard-card">
+      <div class="card-head"><h2>退回禁令 · 打洞回收进度风险</h2><button type="button" id="btn-guard-refresh">刷新禁令态</button></div>
+      <div id="revert-ban-banner" data-testid="revert-ban-banner"><p class="muted">正在读取打洞进度与试洞跳回风险…</p></div>
+      <div id="revert-refuse"></div>
+    </section>
     <section class="card">
       <div class="card-head"><h2>在册数据</h2><button type="button" id="btn-refresh">刷新</button></div>
       <div id="data-table"></div>

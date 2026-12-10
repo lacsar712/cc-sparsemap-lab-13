@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from importlib import import_module
 from pathlib import Path
 
@@ -174,6 +175,83 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
             return json_bytes({"error": "未知映射动作"}, 404) + (None, None, None)
         return json_bytes(res) + (None, None, None)
 
+    # ---- sparsemap-13：退回试分配禁令 / 试档沙盒 / 对账 / 热切换 ----
+    from services import revert_svc
+
+    def _revert_ref_kwargs(payload: dict) -> dict:
+        return {
+            "promo_code": str(payload.get("promo_code") or payload.get("promo") or ""),
+            "promo_id": payload.get("promo_id") or payload.get("promoId"),
+            "ext_code": str(payload.get("ext_code") or payload.get("ext") or ""),
+            "extent_id": payload.get("extent_id") or payload.get("extentId"),
+            "punch_code": str(payload.get("punch_code") or payload.get("punch") or ""),
+            "punch_id": payload.get("punch_id") or payload.get("punchId"),
+            "snap_code": str(payload.get("snap_code") or payload.get("snap") or ""),
+            "vol_code": str(payload.get("vol_code") or payload.get("volume") or ""),
+        }
+
+    if method == "GET" and path in ("/api/revert/guard", "/api/revert/board", "/api/revert/reconcile",
+                                     "/api/revert/trials", "/api/revert/switch"):
+        try:
+            require_login(req)
+        except PermissionError as exc:
+            return _denied(exc)
+        ref = str(req.query.get("ref") or "")
+        if path == "/api/revert/guard":
+            data = revert_svc.guard_for_ref(ref)
+        elif path == "/api/revert/board":
+            data = revert_svc.board()
+        elif path == "/api/revert/reconcile":
+            data = revert_svc.reconcile(ref)
+        elif path == "/api/revert/trials":
+            data = revert_svc.list_trials(ref)
+        else:
+            data = revert_svc.switch_board()
+        return json_bytes(data) + (None, None, None)
+
+    _revert_item = re.fullmatch(r"/api/(extents|promotes|punches)/([^/]+)/revert", path)
+    _revert_generic = path in ("/api/revert", "/api/revert/trial", "/api/revert-to-trial")
+    _hot_switch = path in ("/api/revert/hot-switch", "/api/revert/switch", "/api/hot-switch", "/api/hot_switch")
+    if method == "POST" and (_revert_item or _revert_generic or _hot_switch):
+        try:
+            user = require_write(req)
+        except PermissionError as exc:
+            return _denied(exc)
+        payload = body or {}
+        actor = str(user.get("username") or "system")
+        try:
+            if _hot_switch:
+                data = revert_svc.hot_switch(
+                    ref=str(payload.get("ref") or payload.get("anchor") or ""),
+                    mode=str(payload.get("mode") or "toggle"),
+                    actor=actor,
+                )
+            elif _revert_item:
+                slug, ref = _revert_item.group(1), _revert_item.group(2)
+                kwargs = _revert_ref_kwargs(payload)
+                if slug == "promotes":
+                    kwargs["promo_code"] = kwargs["promo_code"] or ref
+                    kwargs["promo_id"] = kwargs["promo_id"] if kwargs["promo_id"] not in (None, "") else ref
+                elif slug == "extents":
+                    kwargs["ext_code"] = kwargs["ext_code"] or ref
+                    kwargs["extent_id"] = kwargs["extent_id"] if kwargs["extent_id"] not in (None, "") else ref
+                else:
+                    kwargs["punch_code"] = kwargs["punch_code"] or ref
+                    kwargs["punch_id"] = kwargs["punch_id"] if kwargs["punch_id"] not in (None, "") else ref
+                data = revert_svc.revert_to_trial(actor=actor, seat=slug, **kwargs)
+            else:
+                data = revert_svc.revert_to_trial(actor=actor, seat=str(payload.get("seat") or "api"),
+                                                  **_revert_ref_kwargs(payload))
+        except revert_svc.RevertForbidden as exc:
+            return json_bytes(
+                {"ok": False, "blocked": True, "code": exc.code, "error": str(exc),
+                 "reason": str(exc), "guard": exc.guard},
+                409,
+            ) + (None, None, None)
+        except ValueError as exc:
+            return json_bytes({"ok": False, "error": str(exc)}, 400) + (None, None, None)
+        return json_bytes(data) + (None, None, None)
+
     for slug, modname in API_MAP.items():
         base = "/api/" + slug
         if path == base and method == "GET":
@@ -228,6 +306,13 @@ def handle(method: str, path: str, body: dict | None, cookies: dict, headers: di
             svc = import_module("services." + modname)
             try:
                 item = svc.update_status(item_id, str((body or {}).get("status") or ""), user["username"])
+            except revert_svc.RevertForbidden as exc:
+                # 通用状态口携带“退回试分配”动作时，与专用 /revert 口同契约：409 + 拒因 + guard。
+                return json_bytes(
+                    {"ok": False, "blocked": True, "code": exc.code, "error": str(exc),
+                     "reason": str(exc), "guard": exc.guard},
+                    409,
+                ) + (None, None, None)
             except ValueError as exc:
                 return json_bytes({"error": str(exc)}, 400) + (None, None, None)
             return json_bytes({"item": item}) + (None, None, None)
